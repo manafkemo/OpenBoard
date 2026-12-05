@@ -28,6 +28,6 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "icon": []
+    "icon": ["icons/32x32.png", "icons/icon.ico"]
   }
 }
