@@ -245,7 +245,7 @@ fn create_cycle(
 ) -> Result<Cycle, String> {
     state
         .store
-        .create_cycle(project_id, name, starts_at, ends_at)
+        .create_cycle(project_id, name, starts_at.to_string(), ends_at.to_string())
         .map_err(err_str)
 }
 
