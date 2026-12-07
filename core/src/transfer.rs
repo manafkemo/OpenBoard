@@ -18,7 +18,7 @@ const FORMAT: &str = "openboard";
 /// default theme.
 const VERSION: u32 = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum ImportMode {
     /// Deletes everything in the store, then loads the file.
     Replace,
@@ -26,7 +26,7 @@ pub enum ImportMode {
     Merge,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ImportSummary {
     pub projects: u32,
     pub tasks: u32,
