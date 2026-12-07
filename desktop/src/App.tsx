@@ -141,65 +141,8 @@ export const App: React.FC = () => {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    const handleCheckForUpdates = useCallback(async (silent = false) => {
-    if (!isTauri()) {
-      if (!silent) setUpdateStatus('Updates are only available in the desktop app.');
-      return;
-    }
-    try {
-      if (!silent) setUpdateStatus('Checking for updates...');
-      const update = await check();
-      if (update) {
-        const confirmed = window.confirm(
-          `OpenBoard ${update.version} is available. Download and install now?`
-        );
-        if (confirmed) {
-          setUpdateStatus(`Downloading ${update.version}...`);
-          await update.downloadAndInstall();
-          await relaunch();
-        } else {
-          setUpdateStatus(`Update ${update.version} available.`);
-        }
-      } else if (!silent) {
-        setUpdateStatus('You are on the latest version.');
-      }
-    } catch (e) {
-      if (!silent) setUpdateStatus(`Update check failed: ${String(e)}`);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (autoUpdate) {
-      handleCheckForUpdates(true);
-    }
-  }, [autoUpdate, handleCheckForUpdates]);
-
-  return () => window.removeEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedTask, activeProjectId, lanes, loadProjectData]);
-
-  const handleExportAll = async () => {
-    const json = await api.exportAllJson();
-    const path = await saveDialog({
-      defaultPath: 'openboard-export.json',
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
-    if (path) {
-      await writeTextFile(path, json);
-    }
-  };
-
-  const handleImport = async (mode: ImportMode) => {
-    const path = await openDialog({
-      multiple: false,
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
-    if (typeof path === 'string') {
-      const json = await readTextFile(path);
-      await api.importJson(json, mode);
-      await loadProjects();
-      if (activeProjectId) await loadProjectData(activeProjectId);
-    }
-  };
 
   const handleCheckForUpdates = useCallback(async (silent = false) => {
     if (!isTauri()) {
@@ -233,6 +176,30 @@ export const App: React.FC = () => {
       handleCheckForUpdates(true);
     }
   }, [autoUpdate, handleCheckForUpdates]);
+
+  const handleExportAll = async () => {
+    const json = await api.exportAllJson();
+    const path = await saveDialog({
+      defaultPath: 'openboard-export.json',
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (path) {
+      await writeTextFile(path, json);
+    }
+  };
+
+  const handleImport = async (mode: ImportMode) => {
+    const path = await openDialog({
+      multiple: false,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+    if (typeof path === 'string') {
+      const json = await readTextFile(path);
+      await api.importJson(json, mode);
+      await loadProjects();
+      if (activeProjectId) await loadProjectData(activeProjectId);
+    }
+  };
 
   return (
     <div
