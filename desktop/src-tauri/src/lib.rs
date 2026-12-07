@@ -257,7 +257,7 @@ fn search(state: State<AppState>, query: String, limit: u32) -> Result<SearchRes
 
 #[tauri::command]
 fn export_all_json(state: State<AppState>) -> Result<String, String> {
-    state.store.export_all_json().map_err(err_str)
+    state.store.export_json().map_err(err_str)
 }
 
 #[tauri::command]
