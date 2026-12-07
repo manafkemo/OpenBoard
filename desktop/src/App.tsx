@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Columns3, List, PanelLeft, Search } from 'lucide-react';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
-import { api } from './api';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { check } from '@tauri-apps/plugin-updater';
+import { api, isTauri } from './api';
 import { BoardView } from './components/BoardView';
 import { CommandPalette } from './components/CommandPalette';
 import { HomeView } from './components/HomeView';
@@ -42,6 +44,11 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('System');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [autoUpdate, setAutoUpdate] = useState<boolean>(() => {
+    const saved = localStorage.getItem('openboard.autoUpdate');
+    return saved === null ? true : saved === 'true';
+  });
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
@@ -130,7 +137,40 @@ export const App: React.FC = () => {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const handleCheckForUpdates = useCallback(async (silent = false) => {
+    if (!isTauri()) {
+      if (!silent) setUpdateStatus('Updates are only available in the desktop app.');
+      return;
+    }
+    try {
+      if (!silent) setUpdateStatus('Checking for updates...');
+      const update = await check();
+      if (update) {
+        const confirmed = window.confirm(
+          `OpenBoard ${update.version} is available. Download and install now?`
+        );
+        if (confirmed) {
+          setUpdateStatus(`Downloading ${update.version}...`);
+          await update.downloadAndInstall();
+          await relaunch();
+        } else {
+          setUpdateStatus(`Update ${update.version} available.`);
+        }
+      } else if (!silent) {
+        setUpdateStatus('You are on the latest version.');
+      }
+    } catch (e) {
+      if (!silent) setUpdateStatus(`Update check failed: ${String(e)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (autoUpdate) {
+      handleCheckForUpdates(true);
+    }
+  }, [autoUpdate, handleCheckForUpdates]);
+
+  return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedTask, activeProjectId, lanes, loadProjectData]);
 
   const handleExportAll = async () => {
@@ -156,6 +196,39 @@ export const App: React.FC = () => {
       if (activeProjectId) await loadProjectData(activeProjectId);
     }
   };
+
+  const handleCheckForUpdates = useCallback(async (silent = false) => {
+    if (!isTauri()) {
+      if (!silent) setUpdateStatus('Updates are only available in the desktop app.');
+      return;
+    }
+    try {
+      if (!silent) setUpdateStatus('Checking for updates...');
+      const update = await check();
+      if (update) {
+        const confirmed = window.confirm(
+          `OpenBoard ${update.version} is available. Download and install now?`
+        );
+        if (confirmed) {
+          setUpdateStatus(`Downloading ${update.version}...`);
+          await update.downloadAndInstall();
+          await relaunch();
+        } else {
+          setUpdateStatus(`Update ${update.version} available.`);
+        }
+      } else if (!silent) {
+        setUpdateStatus('You are on the latest version.');
+      }
+    } catch (e) {
+      if (!silent) setUpdateStatus(`Update check failed: ${String(e)}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (autoUpdate) {
+      handleCheckForUpdates(true);
+    }
+  }, [autoUpdate, handleCheckForUpdates]);
 
   return (
     <div
@@ -354,8 +427,15 @@ export const App: React.FC = () => {
         open={settingsOpen}
         theme={theme}
         density={density}
+        autoUpdate={autoUpdate}
+        updateStatus={updateStatus}
         onChangeTheme={setTheme}
         onChangeDensity={setDensity}
+        onChangeAutoUpdate={(enabled) => {
+          setAutoUpdate(enabled);
+          localStorage.setItem('openboard.autoUpdate', String(enabled));
+        }}
+        onCheckForUpdates={() => handleCheckForUpdates(false)}
         onExportAll={handleExportAll}
         onImport={handleImport}
         onClose={() => setSettingsOpen(false)}
