@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Archive, History, X } from 'lucide-react';
 import { api } from '../api';
 import type {
+  Cycle,
   Module,
   Priority,
   Project,
@@ -17,6 +18,7 @@ interface TaskPanelProps {
   task: TaskItem;
   labels: TaskLabel[];
   modules: Module[];
+  cycles: Cycle[];
   onClose: () => void;
   onUpdate: (task: TaskItem) => Promise<void>;
   onSetLabels: (taskId: string, labelIds: string[]) => Promise<void>;
@@ -32,6 +34,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
   task,
   labels,
   modules,
+  cycles,
   onClose,
   onUpdate,
   onSetLabels,
@@ -152,6 +155,40 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
             </select>
+          </div>
+
+          <div className="field-row">
+            <span className="field-label">Sprint</span>
+            <select
+              className="field-select"
+              value={task.cycle_id ?? ''}
+              onChange={(e) =>
+                onUpdate({ ...task, cycle_id: e.target.value || null })
+              }
+            >
+              <option value="">Backlog (No Sprint)</option>
+              {cycles.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field-row">
+            <span className="field-label">Due date</span>
+            <input
+              type="date"
+              className="field-input"
+              value={
+                task.due_at
+                  ? new Date(task.due_at * 1000).toISOString().slice(0, 10)
+                  : ''
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                const ts = val ? Math.floor(new Date(val + 'T12:00:00Z').getTime() / 1000) : null;
+                onUpdate({ ...task, due_at: ts });
+              }}
+            />
           </div>
 
           <div className="field-row">

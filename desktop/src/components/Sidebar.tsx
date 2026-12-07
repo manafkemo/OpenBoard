@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Archive,
+  CalendarRange,
   FolderKanban,
   Home,
   LayoutGrid,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Pin, Project } from '../types';
 
-export type NavTab = 'home' | 'overview' | 'board' | 'modules' | 'labels' | 'archive';
+export type NavTab = 'home' | 'overview' | 'board' | 'cycles' | 'modules' | 'labels' | 'archive';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -106,6 +107,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <FolderKanban size={15} />
             <span>Work items</span>
+          </button>
+          <button
+            className={`nav-item ${activeTab === 'cycles' ? 'active' : ''}`}
+            onClick={() => onSelectTab('cycles')}
+          >
+            <CalendarRange size={15} />
+            <span>Sprints / Cycles</span>
           </button>
           <button
             className={`nav-item ${activeTab === 'modules' ? 'active' : ''}`}

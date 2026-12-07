@@ -1,6 +1,58 @@
 import React, { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import type { Module, Project, TaskItem, TaskLabel } from '../types';
+import type { Cycle, Module, Project, TaskItem, TaskLabel } from '../types';
+
+export const CyclesView: React.FC<{
+  cycles: Cycle[];
+  tasks: TaskItem[];
+  onCreateCycle: (name: string, startsAt: number, endsAt: number) => Promise<void>;
+}> = ({ cycles, tasks, onCreateCycle }) => {
+  const [name, setName] = useState('');
+  return (
+    <div className="content-scroll">
+      <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>Sprints / Cycles</h2>
+      <form
+        className="inline-add"
+        style={{ maxWidth: 380, marginBottom: 16 }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          const now = Math.floor(Date.now() / 1000);
+          await onCreateCycle(name.trim(), now, now + 14 * 86400);
+          setName('');
+        }}
+      >
+        <input
+          placeholder="New 2-week sprint name..."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button className="btn-primary" type="submit">Create Sprint</button>
+      </form>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+        {cycles.map((c) => {
+          const cTasks = tasks.filter((t) => t.cycle_id === c.id);
+          const done = cTasks.filter((t) => t.status === 'Done').length;
+          const pct = cTasks.length ? Math.round((done / cTasks.length) * 100) : 0;
+          return (
+            <div key={c.id} className="task-card">
+              <div style={{ fontWeight: 600 }}>{c.name}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                {new Date(c.starts_at * 1000).toLocaleDateString()} – {new Date(c.ends_at * 1000).toLocaleDateString()}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {done} / {cTasks.length} done ({pct}%)
+              </div>
+              <div className="progress-bar">
+                <div className="progress-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 export const OverviewView: React.FC<{ project: Project; tasks: TaskItem[] }> = ({
   project,

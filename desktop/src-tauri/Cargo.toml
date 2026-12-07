@@ -1,6 +1,6 @@
 [package]
 name = "openboard-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "OpenBoard — Plan. Organize. Execute."
 authors = ["OpenBoard"]
 edition = "2024"

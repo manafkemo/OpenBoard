@@ -102,6 +102,10 @@ export const api = {
 
   listCycles: (projectId: string) =>
     call<Cycle[]>('list_cycles', { projectId }),
+  createCycle: (projectId: string, name: string, startsAt: number, endsAt: number) =>
+    call<Cycle>('create_cycle', { projectId, name, startsAt, endsAt }),
+  deleteCycle: (id: string) =>
+    call<void>('delete_cycle', { id }),
   listPins: (projectId: string) =>
     call<Pin[]>('list_pins', { projectId }),
   pinItem: (kind: PinKind, itemId: string) =>

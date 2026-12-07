@@ -236,6 +236,25 @@ fn list_cycles(state: State<AppState>, project_id: String) -> Result<Vec<Cycle>,
 }
 
 #[tauri::command]
+fn create_cycle(
+    state: State<AppState>,
+    project_id: String,
+    name: String,
+    starts_at: i64,
+    ends_at: i64,
+) -> Result<Cycle, String> {
+    state
+        .store
+        .create_cycle(project_id, name, starts_at, ends_at)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+fn delete_cycle(state: State<AppState>, id: String) -> Result<(), String> {
+    state.store.delete_cycle(id).map_err(err_str)
+}
+
+#[tauri::command]
 fn list_pins(state: State<AppState>, project_id: String) -> Result<Vec<Pin>, String> {
     state.store.pins(project_id).map_err(err_str)
 }
@@ -322,6 +341,8 @@ pub fn run() {
             update_module,
             delete_module,
             list_cycles,
+            create_cycle,
+            delete_cycle,
             list_pins,
             pin_item,
             unpin_item,

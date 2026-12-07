@@ -8,11 +8,12 @@ import { api, isTauri } from './api';
 import { BoardView } from './components/BoardView';
 import { CommandPalette } from './components/CommandPalette';
 import { HomeView } from './components/HomeView';
-import { ArchiveView, LabelsView, ModulesView, OverviewView } from './components/ProjectViews';
+import { ArchiveView, CyclesView, LabelsView, ModulesView, OverviewView } from './components/ProjectViews';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TaskPanel } from './components/TaskPanel';
 import type {
+  Cycle,
   ImportMode,
   Lane,
   Module,
@@ -36,6 +37,7 @@ export const App: React.FC = () => {
   const [archived, setArchived] = useState<TaskItem[]>([]);
   const [labels, setLabels] = useState<TaskLabel[]>([]);
   const [modules, setModules] = useState<Module[]>([]);
+  const [cycles, setCycles] = useState<Cycle[]>([]);
   const [pins, setPins] = useState<Pin[]>([]);
   const [tasksByProject, setTasksByProject] = useState<Record<string, TaskItem[]>>({});
 
@@ -69,12 +71,13 @@ export const App: React.FC = () => {
 
   const loadProjectData = useCallback(async (projectId: string) => {
     try {
-      const [ln, tk, ar, lb, md, pn] = await Promise.all([
+      const [ln, tk, ar, lb, md, cy, pn] = await Promise.all([
         api.listLanes(projectId),
         api.listTasks(projectId),
         api.archivedTasks(projectId),
         api.listLabels(projectId),
         api.listModules(projectId),
+        api.listCycles(projectId),
         api.listPins(projectId),
       ]);
       setLanes(ln);
@@ -82,6 +85,7 @@ export const App: React.FC = () => {
       setArchived(ar);
       setLabels(lb);
       setModules(md);
+      setCycles(cy);
       setPins(pn);
       setTasksByProject((prev) => ({ ...prev, [projectId]: tk }));
       setSelectedTask((prev) => (prev ? tk.find((t) => t.id === prev.id) ?? null : null));
@@ -350,6 +354,17 @@ export const App: React.FC = () => {
             />
           )}
 
+          {activeTab === 'cycles' && activeProject && (
+            <CyclesView
+              cycles={cycles}
+              tasks={tasks}
+              onCreateCycle={async (name, startsAt, endsAt) => {
+                await api.createCycle(activeProject.id, name, startsAt, endsAt);
+                await loadProjectData(activeProject.id);
+              }}
+            />
+          )}
+
           {activeTab === 'modules' && activeProject && (
             <ModulesView
               modules={modules}
@@ -389,6 +404,7 @@ export const App: React.FC = () => {
               task={selectedTask}
               labels={labels}
               modules={modules}
+              cycles={cycles}
               onClose={() => setSelectedTask(null)}
               onUpdate={async (updated) => {
                 await api.updateTask(updated);
