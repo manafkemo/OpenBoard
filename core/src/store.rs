@@ -662,6 +662,17 @@ impl ProjectStore {
     pub fn import_json(&self, json: String, mode: ImportMode) -> Result<ImportSummary, CoreError> {
         transfer::import(&mut self.connection(), &json, mode)
     }
+
+    pub fn get_task_meta(&self, task_id: String) -> Result<String, CoreError> {
+        db::task_meta(&self.connection(), &task_id)
+    }
+
+    pub fn set_task_meta(&self, task_id: String, json: String) -> Result<(), CoreError> {
+        let _: serde_json::Value = serde_json::from_str(&json)
+            .map_err(|e| CoreError::invalid(format!("Invalid task_meta JSON: {e}")))?;
+        let connection = self.connection();
+        db::upsert_task_meta(&connection, &task_id, &json)
+    }
 }
 
 impl ProjectStore {

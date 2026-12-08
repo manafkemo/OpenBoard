@@ -1,34 +1,35 @@
-export type TaskStatus = 'Backlog' | 'Todo' | 'InProgress' | 'InReview' | 'Done' | 'Cancelled';
-export type Priority = 'None' | 'Low' | 'Medium' | 'High' | 'Urgent';
-export type TaskKind = 'Task' | 'Bug' | 'Feature' | 'Chore';
-export type ThemeMode = 'System' | 'Light' | 'Dark';
-export type PinKind = 'Task' | 'Module' | 'Label' | 'Cycle';
+export type TaskStatus = 'backlog' | 'todo' | 'doing' | 'done';
+export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
+export type TaskKind = 'task' | 'bug' | 'feature' | 'improvement';
+export type ThemeMode = 'auto' | 'light' | 'dark';
+export type PinKind = 'task' | 'cycle' | 'module';
 export type ImportMode = 'Merge' | 'Replace';
 
 export interface Project {
   id: string;
-  key: string;
   name: string;
-  description: string;
+  notes: string;
+  archived: boolean;
+  sort_order: number;
+  created_at: number;
+  key: string;
   icon: string;
   color: string;
-  accent_color: string;
-  surface_color: string;
+  theme_colors: string[];
   theme_mode: ThemeMode;
-  sidebar_translucent: boolean;
-  grain: boolean;
-  archived: boolean;
-  position: number;
-  created_at: number;
-  updated_at: number;
+  theme_intensity: number;
+  theme_grain: number;
 }
 
 export interface NewProject {
-  key: string;
   name: string;
-  description: string;
+  key: string;
   icon: string;
   color: string;
+  theme_colors: string[];
+  theme_mode: ThemeMode;
+  theme_intensity: number;
+  theme_grain: number;
 }
 
 export interface Lane {
@@ -36,8 +37,7 @@ export interface Lane {
   project_id: string;
   name: string;
   status: TaskStatus;
-  position: number;
-  created_at: number;
+  sort_order: number;
 }
 
 export interface TaskLabel {
@@ -45,6 +45,7 @@ export interface TaskLabel {
   project_id: string;
   name: string;
   color: string;
+  sort_order: number;
 }
 
 export interface TaskItem {
@@ -56,25 +57,23 @@ export interface TaskItem {
   notes: string;
   status: TaskStatus;
   priority: Priority;
-  kind: TaskKind;
-  module_id: string | null;
-  cycle_id: string | null;
-  label_ids: string[];
-  due_at: number | null;
-  position: number;
-  archived: boolean;
+  due_date: string | null;
+  sort_order: number;
   created_at: number;
-  updated_at: number;
   completed_at: number | null;
+  label_ids: string[];
+  kind: TaskKind;
+  cycle_id: string | null;
+  module_id: string | null;
+  archived_at: number | null;
 }
 
 export interface TaskChange {
-  id: string;
   task_id: string;
+  at: number;
   field: string;
-  old_value: string | null;
-  new_value: string | null;
-  changed_at: number;
+  old_value: string;
+  new_value: string;
 }
 
 export interface Module {
@@ -82,15 +81,16 @@ export interface Module {
   project_id: string;
   name: string;
   description: string;
-  created_at: number;
+  sort_order: number;
 }
 
 export interface Cycle {
   id: string;
   project_id: string;
   name: string;
-  starts_at: number;
-  ends_at: number;
+  start_date: string;
+  end_date: string;
+  sort_order: number;
 }
 
 export interface Pin {
@@ -98,20 +98,16 @@ export interface Pin {
   project_id: string;
   kind: PinKind;
   item_id: string;
-  position: number;
+  sort_order: number;
 }
 
 export interface SearchResults {
   projects: Project[];
   tasks: TaskItem[];
   modules: Module[];
-  labels: TaskLabel[];
 }
 
 export interface ImportSummary {
   projects: number;
   tasks: number;
-  lanes: number;
-  labels: number;
-  modules: number;
 }

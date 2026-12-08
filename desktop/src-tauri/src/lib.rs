@@ -240,12 +240,12 @@ fn create_cycle(
     state: State<AppState>,
     project_id: String,
     name: String,
-    starts_at: i64,
-    ends_at: i64,
+    start_date: String,
+    end_date: String,
 ) -> Result<Cycle, String> {
     state
         .store
-        .create_cycle(project_id, name, starts_at.to_string(), ends_at.to_string())
+        .create_cycle(project_id, name, start_date, end_date)
         .map_err(err_str)
 }
 
@@ -291,6 +291,16 @@ fn import_json(
     mode: ImportMode,
 ) -> Result<ImportSummary, String> {
     state.store.import_json(json, mode).map_err(err_str)
+}
+
+#[tauri::command]
+fn get_task_meta(state: State<AppState>, task_id: String) -> Result<String, String> {
+    state.store.get_task_meta(task_id).map_err(err_str)
+}
+
+#[tauri::command]
+fn set_task_meta(state: State<AppState>, task_id: String, json: String) -> Result<(), String> {
+    state.store.set_task_meta(task_id, json).map_err(err_str)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -350,6 +360,8 @@ pub fn run() {
             export_all_json,
             export_project_json,
             import_json,
+            get_task_meta,
+            set_task_meta,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

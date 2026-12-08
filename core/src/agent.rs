@@ -10,8 +10,9 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use crate::error::CoreError;
-use crate::model::{Lane, Module, Priority, Project, TaskItem, TaskKind, TaskLabel, TaskStatus};
+use crate::model::{Cycle, Lane, Module, NewProject, PinKind, Priority, Project, TaskItem, TaskKind, TaskLabel, TaskStatus};
 use crate::store::ProjectStore;
+use crate::transfer::ImportMode;
 
 const AGENTS_MD: &str = include_str!("../../AGENTS.md");
 /// Where the guide ends in `AGENTS.md`; what follows is for people and agents changing OpenBoard's code.
@@ -88,6 +89,7 @@ pub const TOOLS: &[Tool] = &[
                     "due": { "type": "string", "description": "YYYY-MM-DD" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
+                    "cycle": { "type": "string", "description": "Sprint / cycle name" },
                     "top": { "type": "boolean", "description": "Put it at the top of the lane" }
                 },
                 "required": ["project", "title"]
@@ -112,7 +114,8 @@ pub const TOOLS: &[Tool] = &[
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "add_labels": { "type": "array", "items": { "type": "string" } },
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
-                    "module": { "type": "string", "description": "Module name, or empty to clear" }
+                    "module": { "type": "string", "description": "Module name, or empty to clear" },
+                    "cycle": { "type": "string", "description": "Sprint / cycle name, or empty to clear" }
                 },
                 "required": ["id"]
             })
@@ -128,9 +131,229 @@ pub const TOOLS: &[Tool] = &[
         description: "Bring an archived work item back to the board, in the lane it left.",
         schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
     },
+    Tool {
+        name: "delete_task",
+        description: "Permanently delete a work item by id (WEB-12).",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "create_project",
+        description: "Create a new project with default lanes (Backlog, Todo, In Progress, Done).",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "name": { "type": "string" },
+                "key": { "type": "string", "description": "Optional short key like WEB" }
+            },
+            "required": ["name"]
+        }),
+    },
+    Tool {
+        name: "rename_project",
+        description: "Rename an existing project by key or name.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "archive_project",
+        description: "Archive or unarchive a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "archived": { "type": "boolean" } },
+            "required": ["project"]
+        }),
+    },
+    Tool {
+        name: "delete_project",
+        description: "Permanently delete a project and all its tasks.",
+        schema: || json!({ "type": "object", "properties": { "project": { "type": "string" } }, "required": ["project"] }),
+    },
+    Tool {
+        name: "create_lane",
+        description: "Create a new lane (column) in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "status": { "type": "string", "enum": ["backlog", "todo", "doing", "done"] }
+            },
+            "required": ["project", "name", "status"]
+        }),
+    },
+    Tool {
+        name: "rename_lane",
+        description: "Rename an existing lane in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "lane": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["project", "lane", "name"]
+        }),
+    },
+    Tool {
+        name: "delete_lane",
+        description: "Delete a lane and move its tasks to another lane.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "lane": { "type": "string" }, "move_tasks_to": { "type": "string" } },
+            "required": ["project", "lane", "move_tasks_to"]
+        }),
+    },
+    Tool {
+        name: "create_label",
+        description: "Create a label in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "delete_label",
+        description: "Delete a label by name in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "create_module",
+        description: "Create a module/epic in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "delete_module",
+        description: "Delete a module by name in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "list_cycles",
+        description: "List all sprints/cycles in a project.",
+        schema: || json!({ "type": "object", "properties": { "project": { "type": "string" } }, "required": ["project"] }),
+    },
+    Tool {
+        name: "create_cycle",
+        description: "Create a sprint/cycle in a project with start_date and end_date (YYYY-MM-DD).",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "start_date": { "type": "string" },
+                "end_date": { "type": "string" }
+            },
+            "required": ["project", "name", "start_date", "end_date"]
+        }),
+    },
+    Tool {
+        name: "delete_cycle",
+        description: "Delete a sprint/cycle by name in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["project", "name"]
+        }),
+    },
+    Tool {
+        name: "update_project",
+        description: "Update a project's notes, key, icon, theme_colors (#RRGGBB array), or theme_grain (0-100).",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "notes": { "type": "string" },
+                "key": { "type": "string" },
+                "icon": { "type": "string" },
+                "theme_colors": { "type": "array", "items": { "type": "string" } },
+                "theme_grain": { "type": "integer" }
+            },
+            "required": ["project"]
+        }),
+    },
+    Tool {
+        name: "move_lane",
+        description: "Reorder a lane to a 0-based index in a project.",
+        schema: || json!({
+            "type": "object",
+            "properties": { "project": { "type": "string" }, "lane": { "type": "string" }, "index": { "type": "integer" } },
+            "required": ["project", "lane", "index"]
+        }),
+    },
+    Tool {
+        name: "set_lane_status",
+        description: "Change a lane's status category (backlog, todo, doing, done).",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "project": { "type": "string" },
+                "lane": { "type": "string" },
+                "status": { "type": "string", "enum": ["backlog", "todo", "doing", "done"] }
+            },
+            "required": ["project", "lane", "status"]
+        }),
+    },
+    Tool {
+        name: "list_pins",
+        description: "List pinned items in a project.",
+        schema: || json!({ "type": "object", "properties": { "project": { "type": "string" } }, "required": ["project"] }),
+    },
+    Tool {
+        name: "pin_item",
+        description: "Pin a task (by WEB-12 id) to the sidebar.",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "unpin_item",
+        description: "Unpin a task (by WEB-12 id) from the sidebar.",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "get_task_meta",
+        description: "Get a task's Jira metadata (storyPoints, assignee, subtasks, comments, links) by id (WEB-12).",
+        schema: || json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
+    },
+    Tool {
+        name: "set_task_meta",
+        description: "Save a task's Jira metadata JSON (storyPoints, assignee, subtasks, comments, links) by id (WEB-12).",
+        schema: || json!({
+            "type": "object",
+            "properties": { "id": { "type": "string" }, "meta": { "type": "object" } },
+            "required": ["id", "meta"]
+        }),
+    },
+    Tool {
+        name: "export_json",
+        description: "Export all OpenBoard data (or one project if project key is given) as JSON.",
+        schema: || json!({ "type": "object", "properties": { "project": { "type": "string" } } }),
+    },
+    Tool {
+        name: "import_json",
+        description: "Import OpenBoard JSON data in Merge or Replace mode.",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "json": { "type": "string" },
+                "mode": { "type": "string", "enum": ["Merge", "Replace"] }
+            },
+            "required": ["json"]
+        }),
+    },
 ];
 
-/// Runs one tool. `delete_task` is here too, for the command; MCP clients don't see it.
+/// Runs one tool.
 pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value, CoreError> {
     let args = Args(args.as_object().cloned().unwrap_or_default());
     match tool {
@@ -143,6 +366,30 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "archive_task" => archive_task(store, &args),
         "restore_task" => restore_task(store, &args),
         "delete_task" => delete_task(store, &args),
+        "create_project" => create_project(store, &args),
+        "rename_project" => rename_project(store, &args),
+        "archive_project" => archive_project(store, &args),
+        "delete_project" => delete_project(store, &args),
+        "update_project" => update_project(store, &args),
+        "create_lane" => create_lane(store, &args),
+        "rename_lane" => rename_lane(store, &args),
+        "delete_lane" => delete_lane(store, &args),
+        "move_lane" => move_lane(store, &args),
+        "set_lane_status" => set_lane_status(store, &args),
+        "create_label" => create_label(store, &args),
+        "delete_label" => delete_label(store, &args),
+        "create_module" => create_module(store, &args),
+        "delete_module" => delete_module(store, &args),
+        "list_cycles" => list_cycles(store, &args),
+        "create_cycle" => create_cycle(store, &args),
+        "delete_cycle" => delete_cycle(store, &args),
+        "list_pins" => list_pins(store, &args),
+        "pin_item" => pin_item(store, &args),
+        "unpin_item" => unpin_item(store, &args),
+        "get_task_meta" => get_task_meta_tool(store, &args),
+        "set_task_meta" => set_task_meta_tool(store, &args),
+        "export_json" => export_json_tool(store, &args),
+        "import_json" => import_json_tool(store, &args),
         other => Err(CoreError::invalid(format!("Unknown tool '{other}'."))),
     }
 }
@@ -185,6 +432,7 @@ struct Context {
     lanes: Vec<Lane>,
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
+    cycles: Vec<Cycle>,
 }
 
 impl Context {
@@ -193,6 +441,7 @@ impl Context {
             lanes: store.lanes(project.id.clone())?,
             labels: store.labels(project.id.clone())?,
             modules: store.modules(project.id.clone())?,
+            cycles: store.cycles(project.id.clone())?,
             project,
         })
     }
@@ -212,6 +461,8 @@ impl Context {
                 .collect::<Vec<_>>(),
             "module": task.module_id.as_ref()
                 .and_then(|id| self.modules.iter().find(|module| &module.id == id).map(|module| module.name.clone())),
+            "cycle": task.cycle_id.as_ref()
+                .and_then(|id| self.cycles.iter().find(|cycle| &cycle.id == id).map(|cycle| cycle.name.clone())),
         });
         if task.archived_at.is_some() {
             value["archived"] = json!(true);
@@ -288,6 +539,24 @@ impl Context {
                 let known: Vec<&str> = self.modules.iter().map(|module| module.name.as_str()).collect();
                 CoreError::invalid(format!(
                     "No module '{name}' in {}. Modules: {}.",
+                    self.project.key,
+                    if known.is_empty() { "none yet".to_string() } else { known.join(", ") }
+                ))
+            })
+    }
+
+    fn cycle_id(&self, name: &str) -> Result<Option<String>, CoreError> {
+        if name.trim().is_empty() {
+            return Ok(None);
+        }
+        self.cycles
+            .iter()
+            .find(|cycle| cycle.name.eq_ignore_ascii_case(name.trim()))
+            .map(|cycle| Some(cycle.id.clone()))
+            .ok_or_else(|| {
+                let known: Vec<&str> = self.cycles.iter().map(|cycle| cycle.name.as_str()).collect();
+                CoreError::invalid(format!(
+                    "No cycle '{name}' in {}. Cycles: {}.",
                     self.project.key,
                     if known.is_empty() { "none yet".to_string() } else { known.join(", ") }
                 ))
@@ -393,6 +662,8 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 fn get_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
     let mut value = context.task_json(&task, true);
+    let meta_str = store.get_task_meta(task.id.clone()).unwrap_or_else(|_| "{}".into());
+    value["jira_meta"] = serde_json::from_str(&meta_str).unwrap_or_else(|_| json!({}));
     value["history"] = json!(
         store
             .task_history(task.id.clone())?
@@ -425,6 +696,7 @@ fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     // Check everything before creating, so a bad label leaves no half-made task behind.
     let labels = args.list("labels").map(|names| context.label_ids(&names)).transpose()?;
     let module = args.text("module").map(|name| context.module_id(&name)).transpose()?.flatten();
+    let cycle = args.text("cycle").map(|name| context.cycle_id(&name)).transpose()?.flatten();
     let priority = args.text("priority").map(|p| parse_priority(&p)).transpose()?;
     let kind = args.text("type").map(|k| parse_kind(&k)).transpose()?;
     let due = args.text("due").filter(|d| !d.trim().is_empty());
@@ -439,6 +711,7 @@ fn create_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         kind: kind.unwrap_or(created.kind),
         due_date: due,
         module_id: module,
+        cycle_id: cycle,
         ..created.clone()
     };
     let mut task = if task != created { store.update_task(task)? } else { task };
@@ -471,6 +744,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(module) = args.text("module") {
         task.module_id = context.module_id(&module)?;
+    }
+    if let Some(cycle) = args.text("cycle") {
+        task.cycle_id = context.cycle_id(&cycle)?;
     }
     let mut labels = task.label_ids.clone();
     if let Some(names) = args.list("labels") {
@@ -517,6 +793,220 @@ fn delete_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let id = format!("{}-{}", context.project.key, task.number);
     store.delete_task(task.id)?;
     Ok(json!({ "deleted": id }))
+}
+
+fn parse_status(text: &str) -> Result<TaskStatus, CoreError> {
+    match text.trim().to_lowercase().as_str() {
+        "backlog" => Ok(TaskStatus::Backlog),
+        "todo" | "to do" => Ok(TaskStatus::Todo),
+        "doing" | "in progress" => Ok(TaskStatus::Doing),
+        "done" => Ok(TaskStatus::Done),
+        other => Err(CoreError::invalid(format!("Status '{other}' is not one of backlog, todo, doing, done."))),
+    }
+}
+
+fn create_project(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let name = args.required("name")?;
+    let project = match args.text("key").filter(|k| !k.trim().is_empty()) {
+        Some(key) => store.create_project_from(NewProject { key, ..NewProject::named(name) })?,
+        None => store.create_project(name)?,
+    };
+    Ok(json!({ "id": project.id, "key": project.key, "name": project.name }))
+}
+
+fn rename_project(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let updated = store.rename_project(project.id, args.required("name")?)?;
+    Ok(json!({ "key": updated.key, "name": updated.name }))
+}
+
+fn archive_project(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let archived = args.0.get("archived").and_then(Value::as_bool).unwrap_or(true);
+    let updated = store.set_project_archived(project.id, archived)?;
+    Ok(json!({ "key": updated.key, "archived": updated.archived }))
+}
+
+fn delete_project(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let key = project.key.clone();
+    store.delete_project(project.id)?;
+    Ok(json!({ "deleted": key }))
+}
+
+fn create_lane(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let lane = store.create_lane(project.id, args.required("name")?, parse_status(&args.required("status")?)?)?;
+    Ok(json!({ "id": lane.id, "name": lane.name, "status": lane.status.as_str() }))
+}
+
+fn rename_lane(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let lane = context.lane(&args.required("lane")?)?;
+    let updated = store.rename_lane(lane.id.clone(), args.required("name")?)?;
+    Ok(json!({ "id": updated.id, "name": updated.name }))
+}
+
+fn delete_lane(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let lane = context.lane(&args.required("lane")?)?;
+    let target = context.lane(&args.required("move_tasks_to")?)?;
+    let name = lane.name.clone();
+    store.delete_lane(lane.id.clone(), target.id.clone())?;
+    Ok(json!({ "deleted": name }))
+}
+
+fn create_label(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let color = args.text("color").filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "#6366F1".into());
+    let label = store.create_label(project.id, args.required("name")?, color)?;
+    Ok(json!({ "id": label.id, "name": label.name, "color": label.color }))
+}
+
+fn delete_label(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let name = args.required("name")?;
+    let id = context
+        .labels
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(name.trim()))
+        .map(|l| l.id.clone())
+        .ok_or_else(|| CoreError::invalid(format!("No label '{name}'.")))?;
+    store.delete_label(id)?;
+    Ok(json!({ "deleted": name }))
+}
+
+fn create_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let module = store.create_module(project.id, args.required("name")?, args.text("description").unwrap_or_default())?;
+    Ok(json!({ "id": module.id, "name": module.name }))
+}
+
+fn delete_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let name = args.required("name")?;
+    let id = context.module_id(&name)?.ok_or_else(|| CoreError::invalid("Module name required."))?;
+    store.delete_module(id)?;
+    Ok(json!({ "deleted": name }))
+}
+
+fn list_cycles(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let cycles = store.cycles(project.id)?;
+    Ok(json!(cycles.into_iter().map(|c| json!({
+        "id": c.id, "name": c.name, "start_date": c.start_date, "end_date": c.end_date
+    })).collect::<Vec<_>>()))
+}
+
+fn create_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let cycle = store.create_cycle(
+        project.id,
+        args.required("name")?,
+        args.required("start_date")?,
+        args.required("end_date")?,
+    )?;
+    Ok(json!({ "id": cycle.id, "name": cycle.name, "start_date": cycle.start_date, "end_date": cycle.end_date }))
+}
+
+fn delete_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let name = args.required("name")?;
+    let id = context.cycle_id(&name)?.ok_or_else(|| CoreError::invalid("Cycle name required."))?;
+    store.delete_cycle(id)?;
+    Ok(json!({ "deleted": name }))
+}
+
+fn update_project(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let mut project = project_by_key(store, &args.required("project")?)?;
+    if let Some(name) = args.text("name") {
+        project.name = name;
+    }
+    if let Some(notes) = args.text("notes") {
+        project.notes = notes;
+    }
+    if let Some(key) = args.text("key") {
+        project.key = key;
+    }
+    if let Some(icon) = args.text("icon") {
+        project.icon = icon;
+    }
+    if let Some(colors) = args.list("theme_colors") {
+        project.theme_colors = colors;
+    }
+    if let Some(grain) = args.0.get("theme_grain").and_then(Value::as_i64) {
+        project.theme_grain = grain;
+    }
+    let updated = store.update_project(project)?;
+    Ok(json!({ "key": updated.key, "name": updated.name, "notes": updated.notes }))
+}
+
+fn move_lane(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let lane = context.lane(&args.required("lane")?)?;
+    let index = args.0.get("index").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let lanes = store.move_lane(lane.id.clone(), index)?;
+    Ok(json!(lanes.into_iter().map(|l| l.name).collect::<Vec<_>>()))
+}
+
+fn set_lane_status(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let context = Context::load(store, project_by_key(store, &args.required("project")?)?)?;
+    let lane = context.lane(&args.required("lane")?)?;
+    let status = parse_status(&args.required("status")?)?;
+    let updated = store.set_lane_status(lane.id.clone(), status)?;
+    Ok(json!({ "name": updated.name, "status": updated.status.as_str() }))
+}
+
+fn list_pins(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let project = project_by_key(store, &args.required("project")?)?;
+    let pins = store.pins(project.id)?;
+    Ok(json!(pins))
+}
+
+fn pin_item(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    let pin = store.pin_item(PinKind::Task, task.id)?;
+    Ok(json!(pin))
+}
+
+fn unpin_item(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    store.unpin_item(PinKind::Task, task.id)?;
+    Ok(json!({ "unpinned": true }))
+}
+
+fn get_task_meta_tool(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    let raw = store.get_task_meta(task.id)?;
+    Ok(serde_json::from_str(&raw).unwrap_or_else(|_| json!({})))
+}
+
+fn set_task_meta_tool(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (_, task) = find_task(store, &args.required("id")?)?;
+    let meta = args.0.get("meta").cloned().unwrap_or_else(|| json!({}));
+    store.set_task_meta(task.id, serde_json::to_string(&meta).unwrap_or_else(|_| "{}".into()))?;
+    Ok(meta)
+}
+
+fn export_json_tool(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let json_text = match args.text("project").filter(|p| !p.trim().is_empty()) {
+        Some(key) => {
+            let project = project_by_key(store, &key)?;
+            store.export_project_json(project.id)?
+        }
+        None => store.export_json()?,
+    };
+    Ok(serde_json::from_str(&json_text).unwrap_or(Value::String(json_text)))
+}
+
+fn import_json_tool(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let json_text = args.required("json")?;
+    let mode = match args.text("mode").as_deref() {
+        Some("Replace") => ImportMode::Replace,
+        _ => ImportMode::Merge,
+    };
+    let summary = store.import_json(json_text, mode)?;
+    Ok(json!(summary))
 }
 
 // MARK: MCP
@@ -926,19 +1416,12 @@ mod tests {
         let list = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
         let names: Vec<&str> =
             list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "list_projects",
-                "list_tasks",
-                "get_task",
-                "search_tasks",
-                "create_task",
-                "update_task",
-                "archive_task",
-                "restore_task"
-            ]
-        );
+        assert!(names.contains(&"create_project"));
+        assert!(names.contains(&"create_lane"));
+        assert!(names.contains(&"create_label"));
+        assert!(names.contains(&"create_module"));
+        assert!(names.contains(&"create_cycle"));
+        assert!(names.contains(&"delete_task"));
 
         let created = handle_mcp(
             &store,
@@ -949,20 +1432,20 @@ mod tests {
         assert_eq!(created["result"]["isError"], false);
         assert!(created["result"]["content"][0]["text"].as_str().unwrap().contains("WEB-1"));
 
-        let refused = handle_mcp(
-            &store,
-            &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call",
-            "params": { "name": "delete_task", "arguments": { "id": "WEB-1" } } }),
-        )
-        .unwrap();
-        assert_eq!(refused["result"]["isError"], true);
         let bad = handle_mcp(
             &store,
-            &json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call",
             "params": { "name": "update_task", "arguments": { "id": "WEB-1", "priority": "huge" } } }),
         )
         .unwrap();
         assert_eq!(bad["result"]["isError"], true);
+        let deleted = handle_mcp(
+            &store,
+            &json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+            "params": { "name": "delete_task", "arguments": { "id": "WEB-1" } } }),
+        )
+        .unwrap();
+        assert_eq!(deleted["result"]["isError"], false);
         let unknown = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/list" })).unwrap();
         assert_eq!(unknown["error"]["code"], -32601);
     }

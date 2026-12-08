@@ -19,6 +19,7 @@ const MIGRATIONS: &[Migration] = &[
     add_pins,
     add_task_history,
     add_task_archive,
+    add_task_meta,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -258,6 +259,33 @@ fn add_project_themes(conn: &Connection) -> Result<(), CoreError> {
 /// Archived tasks leave the board but stay in the store, ready to restore.
 fn add_task_archive(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch("ALTER TABLE task ADD COLUMN archived_at INTEGER;")?;
+    Ok(())
+}
+
+/// Jira metadata per task (story points, assignee, subtasks, comments, issue links) stored as JSON.
+fn add_task_meta(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS task_meta (
+            task_id TEXT PRIMARY KEY REFERENCES task(id) ON DELETE CASCADE,
+            json    TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
+pub(crate) fn task_meta(conn: &Connection, task_id: &str) -> Result<String, CoreError> {
+    let found: Option<String> = conn
+        .query_row("SELECT json FROM task_meta WHERE task_id = ?1", [task_id], |row| row.get(0))
+        .optional()?;
+    Ok(found.unwrap_or_else(|| "{}".to_string()))
+}
+
+pub(crate) fn upsert_task_meta(conn: &Connection, task_id: &str, json: &str) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO task_meta (task_id, json) VALUES (?1, ?2)
+         ON CONFLICT(task_id) DO UPDATE SET json = excluded.json",
+        params![task_id, json],
+    )?;
     Ok(())
 }
 

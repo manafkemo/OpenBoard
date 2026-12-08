@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   Archive,
+  BarChart3,
+  Bot,
   CalendarRange,
   FolderKanban,
   Home,
@@ -11,9 +13,9 @@ import {
   Settings,
   Tag,
 } from 'lucide-react';
-import type { Pin, Project } from '../types';
+import type { Pin, Project, TaskItem } from '../types';
 
-export type NavTab = 'home' | 'overview' | 'board' | 'cycles' | 'modules' | 'labels' | 'archive';
+export type NavTab = 'home' | 'overview' | 'board' | 'cycles' | 'modules' | 'labels' | 'reports' | 'archive';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -26,6 +28,9 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   pins: Pin[];
+  tasks: TaskItem[];
+  onSelectPinnedTask: (task: TaskItem) => void;
+  onOpenMcp: () => void;
   onOpenSettings: () => void;
 }
 
@@ -40,6 +45,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
   pins,
+  tasks,
+  onSelectPinnedTask,
+  onOpenMcp,
   onOpenSettings,
 }) => {
   const startResize = (e: React.MouseEvent) => {
@@ -130,6 +138,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Labels</span>
           </button>
           <button
+            className={`nav-item ${activeTab === 'reports' ? 'active' : ''}`}
+            onClick={() => onSelectTab('reports')}
+          >
+            <BarChart3 size={15} />
+            <span>Reports</span>
+          </button>
+          <button
             className={`nav-item ${activeTab === 'archive' ? 'active' : ''}`}
             onClick={() => onSelectTab('archive')}
           >
@@ -142,16 +157,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {pins.length > 0 && (
         <div className="nav-section">
           <div className="nav-label">Pinned ({pins.length})</div>
-          {pins.slice(0, 6).map((pin) => (
-            <div key={pin.id} className="nav-item" style={{ fontSize: 12 }}>
-              <PinIcon size={13} />
-              <span>{pin.kind}</span>
-            </div>
-          ))}
+          {pins.slice(0, 6).map((pin) => {
+            const task = tasks.find((t) => t.id === pin.item_id);
+            return (
+              <button
+                key={pin.id}
+                className="nav-item"
+                style={{ fontSize: 12 }}
+                onClick={() => task && onSelectPinnedTask(task)}
+              >
+                <PinIcon size={13} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {task ? task.title : pin.kind}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
       <div className="sidebar-footer">
+        <button className="nav-item" onClick={onOpenMcp}>
+          <Bot size={15} />
+          <span>MCP Server</span>
+        </button>
         <button className="nav-item" onClick={onOpenSettings}>
           <Settings size={15} />
           <span>Settings & Data</span>

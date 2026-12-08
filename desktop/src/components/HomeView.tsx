@@ -12,24 +12,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
   tasksByProject,
   onOpenTask,
 }) => {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const weekSec = nowSec + 7 * 86400;
+  const today = new Date().toISOString().slice(0, 10);
+  const weekLater = new Date(Date.now() + 7 * 86400 * 1000).toISOString().slice(0, 10);
 
   const all = projects.flatMap((p) =>
     (tasksByProject[p.id] ?? []).map((t) => ({ project: p, task: t }))
   );
 
   const overdue = all.filter(
-    ({ task }) => task.due_at !== null && task.due_at < nowSec && task.status !== 'Done'
+    ({ task }) => task.due_date !== null && task.due_date < today && task.status !== 'done'
   );
   const dueThisWeek = all.filter(
     ({ task }) =>
-      task.due_at !== null &&
-      task.due_at >= nowSec &&
-      task.due_at <= weekSec &&
-      task.status !== 'Done'
+      task.due_date !== null &&
+      task.due_date >= today &&
+      task.due_date <= weekLater &&
+      task.status !== 'done'
   );
-  const inProgress = all.filter(({ task }) => task.status === 'InProgress');
+  const inProgress = all.filter(({ task }) => task.status === 'doing');
 
   const renderGroup = (title: string, items: typeof all) => (
     <div style={{ marginBottom: 22 }}>

@@ -8,10 +8,13 @@ interface SettingsModalProps {
   density: 'comfortable' | 'compact';
   autoUpdate: boolean;
   updateStatus: string | null;
+  updateProgress: number | null;
+  updateReadyToRestart: boolean;
   onChangeTheme: (t: ThemeMode) => void;
   onChangeDensity: (d: 'comfortable' | 'compact') => void;
   onChangeAutoUpdate: (enabled: boolean) => void;
   onCheckForUpdates: () => Promise<void>;
+  onRestartNow: () => Promise<void>;
   onExportAll: () => Promise<void>;
   onImport: (mode: ImportMode) => Promise<void>;
   onClose: () => void;
@@ -23,10 +26,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   density,
   autoUpdate,
   updateStatus,
+  updateProgress,
+  updateReadyToRestart,
   onChangeTheme,
   onChangeDensity,
   onChangeAutoUpdate,
   onCheckForUpdates,
+  onRestartNow,
   onExportAll,
   onImport,
   onClose,
@@ -50,9 +56,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               value={theme}
               onChange={(e) => onChangeTheme(e.target.value as ThemeMode)}
             >
-              <option value="System">System</option>
-              <option value="Light">Light</option>
-              <option value="Dark">Dark</option>
+              <option value="auto">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
             </select>
           </div>
 
@@ -82,12 +88,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <button className="btn-secondary" onClick={onCheckForUpdates}>
-              <RefreshCw size={14} /> Check for Updates
-            </button>
-            {updateStatus && (
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{updateStatus}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button className="btn-secondary" onClick={onCheckForUpdates}>
+                <RefreshCw size={14} /> Check for Updates
+              </button>
+              {updateReadyToRestart && (
+                <button className="btn-primary" onClick={onRestartNow}>
+                  Restart Now
+                </button>
+              )}
+              {updateStatus && (
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{updateStatus}</span>
+              )}
+            </div>
+
+            {updateProgress !== null && (
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                  <span>Downloading update...</span>
+                  <strong>{updateProgress}%</strong>
+                </div>
+                <div className="progress-bar">
+                  <div
+                    className="progress-fill"
+                    style={{ width: `${updateProgress}%`, transition: 'width 0.15s ease' }}
+                  />
+                </div>
+              </div>
             )}
           </div>
 
