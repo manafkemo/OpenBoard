@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { createCloudApi } from './supabaseClient';
 import type {
   Cycle,
   ImportMode,
@@ -18,6 +19,14 @@ import type {
 
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+let activeWorkspaceId: string | null = null;
+export function setCloudWorkspace(workspaceId: string | null) {
+  activeWorkspaceId = workspaceId;
+}
+export function getCloudWorkspace(): string | null {
+  return activeWorkspaceId;
+}
 
 // --- Web / Browser localStorage fallback store ---
 interface WebDb {
@@ -465,7 +474,7 @@ const webApi = {
   },
 };
 
-export const api = {
+const localApi = {
   listProjects: (includeArchived = false) =>
     isTauri() ? invoke<Project[]>('list_projects', { includeArchived }) : webApi.listProjects(includeArchived),
   createProject: (name: string) =>
@@ -568,3 +577,16 @@ export const api = {
     if (isTauri()) await invoke<void>('set_task_meta', { taskId, json });
   },
 };
+
+function target() {
+  return activeWorkspaceId ? createCloudApi(activeWorkspaceId) : localApi;
+}
+
+export const api: typeof localApi = new Proxy(localApi, {
+  get(_t, prop: keyof typeof localApi) {
+    return (...args: unknown[]) => {
+      const impl = target()[prop] as (...a: unknown[]) => unknown;
+      return impl(...args);
+    };
+  },
+});

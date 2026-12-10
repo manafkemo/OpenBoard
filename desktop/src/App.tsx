@@ -4,7 +4,9 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { check } from '@tauri-apps/plugin-updater';
-import { api, isTauri } from './api';
+import type { User } from '@supabase/supabase-js';
+import { api, isTauri, setCloudWorkspace } from './api';
+import { AuthWorkspaceModal } from './components/AuthWorkspaceModal';
 import { BoardView } from './components/BoardView';
 import { CommandPalette } from './components/CommandPalette';
 import { HomeView } from './components/HomeView';
@@ -13,6 +15,21 @@ import { ArchiveView, CyclesView, LabelsView, ModulesView, OverviewView, Reports
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TaskPanel } from './components/TaskPanel';
+import {
+  claimUserProfile,
+  ensurePersonalWorkspace,
+  getDisplayName,
+  getUserProfile,
+  joinWorkspaceByCode,
+  listPendingInvites,
+  listWorkspaceMembers,
+  normalizeUsername,
+  subscribeToWorkspace,
+  supabase,
+  type Workspace,
+  type WorkspaceInvite,
+  type WorkspaceMember,
+} from './supabaseClient';
 import type {
   Cycle,
   ImportMode,
@@ -25,7 +42,31 @@ import type {
   ThemeMode,
 } from './types';
 
-export const App: React.FC = () => {
+const COLOR_MAP: Record<string, string> = {
+  indigo: '#6366F1',
+  blue: '#3B82F6',
+  sky: '#0EA5E9',
+  teal: '#14B8A6',
+  emerald: '#10B981',
+  green: '#22C55E',
+  amber: '#F59E0B',
+  orange: '#F97316',
+  rose: '#F43F5E',
+  red: '#EF4444',
+  purple: '#A855F7',
+  violet: '#8B5CF6',
+  pink: '#EC4899',
+  slate: '#64748B',
+};
+
+function resolveProjectColor(p: Project | null): string | undefined {
+  if (!p) return undefined;
+  const raw = p.theme_colors?.[0] || p.color || '';
+  if (raw.startsWith('#')) return raw;
+  return COLOR_MAP[raw.toLowerCase()] ?? undefined;
+}
+
+export const App: React.FC<{ bypassAuthGate?: boolean }> = ({ bypassAuthGate = false }) => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('board');
@@ -44,10 +85,19 @@ export const App: React.FC = () => {
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
+    () => localStorage.getItem('openboard.workspaceId')
+  );
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<WorkspaceInvite[]>([]);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectColor, setNewProjectColor] = useState('#6366F1');
   const [theme, setTheme] = useState<ThemeMode>('auto');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [autoUpdate, setAutoUpdate] = useState<boolean>(() => {
@@ -112,6 +162,77 @@ export const App: React.FC = () => {
       loadProjectData(activeProjectId);
     }
   }, [activeProjectId, loadProjectData]);
+
+  const refreshWorkspaces = useCallback(async (currentUser: User) => {
+    try {
+      const existingName = await getUserProfile(currentUser.id);
+      if (!existingName) {
+        const base = normalizeUsername(getDisplayName(currentUser)) || `user_${currentUser.id.slice(0, 6)}`;
+        await claimUserProfile(currentUser, base).catch(() => {});
+      }
+      const wsList = await ensurePersonalWorkspace(currentUser);
+      setWorkspaces(wsList);
+
+      // Auto-join if user arrived via ?invite=OB-... link
+      const params = new URLSearchParams(window.location.search);
+      const urlInvite = params.get('invite');
+      let joinedWsId: string | null = null;
+      if (urlInvite) {
+        joinedWsId = await joinWorkspaceByCode(urlInvite, currentUser).catch(() => null);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+
+      const refreshedWs = joinedWsId ? await ensurePersonalWorkspace(currentUser) : wsList;
+      setWorkspaces(refreshedWs);
+      const saved = localStorage.getItem('openboard.workspaceId');
+      const nextId =
+        joinedWsId ??
+        (saved && refreshedWs.some((w) => w.id === saved) ? saved : refreshedWs[0]?.id ?? null);
+      setActiveWorkspaceId(nextId);
+      setCloudWorkspace(nextId);
+      if (nextId) {
+        localStorage.setItem('openboard.workspaceId', nextId);
+        listWorkspaceMembers(nextId).then(setMembers).catch(() => setMembers([]));
+      }
+      listPendingInvites(currentUser.id).then(setPendingInvites).catch(() => setPendingInvites([]));
+      await loadProjects();
+    } catch (e) {
+      setErrorMsg(String(e));
+    }
+  }, [loadProjects]);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      const u = data.session?.user ?? null;
+      setUser(u);
+      if (u) void refreshWorkspaces(u);
+    }).catch(() => {});
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) {
+        void refreshWorkspaces(u);
+      } else {
+        setWorkspaces([]);
+        setMembers([]);
+        setActiveWorkspaceId(null);
+        setCloudWorkspace(null);
+        void loadProjects();
+      }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [refreshWorkspaces, loadProjects]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId || !user) return;
+    const channel = subscribeToWorkspace(activeWorkspaceId, () => {
+      void loadProjects();
+      if (activeProjectId) void loadProjectData(activeProjectId);
+    });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [activeWorkspaceId, user, activeProjectId, loadProjects, loadProjectData]);
 
   // Apply theme
   useEffect(() => {
@@ -259,14 +380,18 @@ export const App: React.FC = () => {
     }
   };
 
-  const accentHex = activeProject?.theme_colors?.[0];
+  const accentHex = resolveProjectColor(activeProject);
+  const authRequired = !bypassAuthGate && !user;
 
   return (
     <div
       className={`app-shell ${(activeProject?.theme_grain ?? 0) > 0 ? 'has-grain' : ''}`}
       style={
-        accentHex && accentHex.startsWith('#')
-          ? ({ '--accent': accentHex } as React.CSSProperties)
+        accentHex
+          ? ({
+              '--accent': accentHex,
+              '--accent-soft': `${accentHex}1F`,
+            } as React.CSSProperties)
           : undefined
       }
     >
@@ -288,10 +413,16 @@ export const App: React.FC = () => {
         onSelectTab={setActiveTab}
         pins={pins}
         tasks={tasks}
+        syncLabel={
+          user
+            ? `Sync: ${workspaces.find((w) => w.id === activeWorkspaceId)?.name ?? getDisplayName(user)}${pendingInvites.length ? ` (${pendingInvites.length} invite)` : ''}`
+            : 'Sign in to Sync'
+        }
         onSelectPinnedTask={(t) => {
           setActiveTab('board');
           setSelectedTask(t);
         }}
+        onOpenAccount={() => setAccountOpen(true)}
         onOpenMcp={() => setMcpOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -309,6 +440,24 @@ export const App: React.FC = () => {
             <strong>
               {activeTab === 'home' ? 'Home' : activeProject?.name ?? 'OpenBoard'}
             </strong>
+            {activeProject && activeTab !== 'home' && (
+              <input
+                type="color"
+                aria-label="Project color"
+                title="Change project & card color"
+                value={accentHex ?? '#6366F1'}
+                onChange={async (e) => {
+                  const hex = e.target.value.toUpperCase();
+                  await api.updateProject({
+                    ...activeProject,
+                    color: hex,
+                    theme_colors: [hex],
+                  });
+                  await loadProjects();
+                }}
+                style={{ width: 24, height: 24, border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
+              />
+            )}
           </div>
 
           <div className="topbar-right">
@@ -374,6 +523,7 @@ export const App: React.FC = () => {
               cycles={cycles}
               viewMode={viewMode}
               density={density}
+              currentUserName={user ? getDisplayName(user) : undefined}
               selectedTaskId={selectedTask?.id ?? null}
               onSelectTask={setSelectedTask}
               onCreateTask={async (laneId, title) => {
@@ -493,7 +643,16 @@ export const App: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!newProjectName.trim()) return;
-              const created = await api.createProject(newProjectName.trim());
+              const created = await api.createProjectFrom({
+                name: newProjectName.trim(),
+                key: '',
+                icon: '📋',
+                color: newProjectColor.toUpperCase(),
+                theme_colors: [newProjectColor.toUpperCase()],
+                theme_mode: 'auto',
+                theme_intensity: 50,
+                theme_grain: 0,
+              });
               await loadProjects();
               setActiveProjectId(created.id);
               setActiveTab('board');
@@ -514,6 +673,15 @@ export const App: React.FC = () => {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
               />
+              <div className="field-row">
+                <span className="field-label">Card color</span>
+                <input
+                  type="color"
+                  value={newProjectColor}
+                  onChange={(e) => setNewProjectColor(e.target.value)}
+                  style={{ width: 42, height: 28, padding: 2 }}
+                />
+              </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button type="button" className="btn-secondary" onClick={() => setNewProjectOpen(false)}>
                   Cancel
@@ -540,7 +708,36 @@ export const App: React.FC = () => {
         }}
       />
 
-      <McpModal open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      <AuthWorkspaceModal
+        open={accountOpen || authRequired}
+        required={authRequired}
+        user={user}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        members={members}
+        pendingInvites={pendingInvites}
+        onSelectWorkspace={async (wsId) => {
+          setActiveWorkspaceId(wsId);
+          setCloudWorkspace(wsId);
+          if (wsId) {
+            localStorage.setItem('openboard.workspaceId', wsId);
+            listWorkspaceMembers(wsId).then(setMembers).catch(() => setMembers([]));
+          } else {
+            localStorage.removeItem('openboard.workspaceId');
+            setMembers([]);
+          }
+          await loadProjects();
+        }}
+        onRefreshWorkspaces={refreshWorkspaces}
+        onClose={() => setAccountOpen(false)}
+      />
+
+      <McpModal
+        open={mcpOpen}
+        username={user ? getDisplayName(user) : 'local'}
+        workspaceId={activeWorkspaceId}
+        onClose={() => setMcpOpen(false)}
+      />
 
       <SettingsModal
         open={settingsOpen}

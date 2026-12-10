@@ -11,6 +11,7 @@ interface BoardViewProps {
   cycles: Cycle[];
   viewMode: 'kanban' | 'list';
   density: 'comfortable' | 'compact';
+  currentUserName?: string;
   selectedTaskId: string | null;
   onSelectTask: (task: TaskItem) => void;
   onCreateTask: (laneId: string, title: string) => Promise<void>;
@@ -28,6 +29,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   cycles,
   viewMode,
   density,
+  currentUserName,
   selectedTaskId,
   onSelectTask,
   onCreateTask,
@@ -46,6 +48,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const [filterKind, setFilterKind] = useState<TaskKind | 'all'>('all');
   const [filterLabel, setFilterLabel] = useState<string>('all');
   const [filterCycle, setFilterCycle] = useState<string>('all');
+  const [onlyMine, setOnlyMine] = useState(false);
 
   const labelMap = new Map(labels.map((l) => [l.id, l]));
   const q = quickQuery.trim().toLowerCase();
@@ -56,6 +59,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
     if (filterLabel !== 'all' && !t.label_ids.includes(filterLabel)) return false;
     if (filterCycle === 'backlog' && t.cycle_id !== null) return false;
     if (filterCycle !== 'all' && filterCycle !== 'backlog' && t.cycle_id !== filterCycle) return false;
+    if (onlyMine && currentUserName) {
+      const a = getTaskMeta(t.id).assignee.trim().toLowerCase();
+      if (!a || a !== currentUserName.trim().toLowerCase()) return false;
+    }
     if (q) {
       const keyNum = `${project.key}-${t.number}`.toLowerCase();
       if (
@@ -131,6 +138,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
           <option key={c.id} value={c.id}>{c.name}</option>
         ))}
       </select>
+      {currentUserName && (
+        <button
+          type="button"
+          className={onlyMine ? 'btn-primary' : 'btn-secondary'}
+          onClick={() => setOnlyMine((v) => !v)}
+        >
+          Assigned to Me
+        </button>
+      )}
     </div>
   );
 

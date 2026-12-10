@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
+import { LandingPage } from '../../web/src/LandingPage';
 
 describe('OpenBoard Full Interactive End-to-End Flow', () => {
   beforeEach(() => {
@@ -12,7 +13,7 @@ describe('OpenBoard Full Interactive End-to-End Flow', () => {
 
   it('supports full project, sprint, module, label, task, history, filter, search, archive, and settings workflows', async () => {
     const user = userEvent.setup();
-    render(<App />);
+    render(<App bypassAuthGate />);
 
     // 1. Initial load creates default project & 4 lanes
     await waitFor(() => {
@@ -153,19 +154,42 @@ describe('OpenBoard Full Interactive End-to-End Flow', () => {
     expect(localStorage.getItem('openboard.autoUpdate')).toBe('false');
     await user.click(within(settingsModal).getAllByRole('button')[0]);
 
-    // 14. MCP Server Config behind password 778005591
+    // 14. MCP Server Config opens directly without password and shows account-scoped config
     await user.click(screen.getByRole('button', { name: /MCP Server/i }));
-    const mcpInput = screen.getByPlaceholderText('Enter MCP password...');
-    await user.type(mcpInput, '0000');
-    await user.click(screen.getByRole('button', { name: /Unlock/i }));
-    expect(screen.getByText(/Incorrect password/i)).toBeInTheDocument();
-
-    await user.clear(mcpInput);
-    await user.type(mcpInput, '778005591');
-    await user.click(screen.getByRole('button', { name: /Unlock/i }));
     await waitFor(() => {
-      expect(screen.getByText(/MCP Client Config/i)).toBeInTheDocument();
-      expect(screen.getByText(/openboard\.exe/i, { selector: 'code' })).toBeInTheDocument();
+      expect(screen.getByText(/Your Unique MCP Client Config/i)).toBeInTheDocument();
+      expect(screen.getByText(/OpenBoard-local\.sqlite/i)).toBeInTheDocument();
     });
   }, 15000);
+
+  it('requires sign in and enforces lowercase usernames on sign up', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.getByText(/Sign in to OpenBoard/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Continue with Google/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Create Account/i }));
+    const unameInput = screen.getByLabelText('Username') as HTMLInputElement;
+    await user.type(unameInput, 'Manaf');
+    expect(screen.getByText(/Capital letters are not allowed/i)).toBeInTheDocument();
+    expect(unameInput.value).toBe('manaf');
+  });
+
+  it('renders OpenBoard LandingPage with interactive tabs, feature lists, and Get Started CTA', async () => {
+    const user = userEvent.setup();
+    const onGetStarted = vi.fn();
+    render(<LandingPage onGetStarted={onGetStarted} />);
+
+    expect(screen.getByRole('heading', { name: /Turn plans into agent-ready tasks/i })).toBeInTheDocument();
+    expect(screen.getByText(/Windows Desktop App \(\.exe\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/OpenBoard Web App/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Sprints & Cycles/i }));
+    expect(screen.getByText(/2-Week Sprints, Backlog & Progress Bars/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Reports & Velocity/i }));
+    expect(screen.getByText(/Story Points Velocity & Status Breakdown/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Get Started/i }));
+    expect(onGetStarted).toHaveBeenCalledTimes(1);
+  });
 });

@@ -12,6 +12,7 @@ import {
   Plus,
   Settings,
   Tag,
+  Users,
 } from 'lucide-react';
 import type { Pin, Project, TaskItem } from '../types';
 
@@ -29,7 +30,9 @@ interface SidebarProps {
   onSelectTab: (tab: NavTab) => void;
   pins: Pin[];
   tasks: TaskItem[];
+  syncLabel: string;
   onSelectPinnedTask: (task: TaskItem) => void;
+  onOpenAccount: () => void;
   onOpenMcp: () => void;
   onOpenSettings: () => void;
 }
@@ -46,7 +49,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   pins,
   tasks,
+  syncLabel,
   onSelectPinnedTask,
+  onOpenAccount,
   onOpenMcp,
   onOpenSettings,
 }) => {
@@ -177,6 +182,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <div className="sidebar-footer">
+        <button className="nav-item" onClick={onOpenAccount}>
+          <Users size={15} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {syncLabel}
+          </span>
+        </button>
         <button className="nav-item" onClick={onOpenMcp}>
           <Bot size={15} />
           <span>MCP Server</span>
