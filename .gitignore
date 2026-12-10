@@ -4,6 +4,8 @@ node_modules/
 desktop/node_modules/
 desktop/dist/
 desktop/src-tauri/target/
+web/node_modules/
+web/dist/
 core/target/
 .DS_Store
 *.log
